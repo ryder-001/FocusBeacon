@@ -4,6 +4,8 @@
 
 焦点灯是一款使用 Swift 编写的 macOS 菜单栏工具。它高亮接收键盘输入的窗口所在屏幕，并在文字插入点附近显示「中」或「英」，帮助减少点错窗口和输错语言的情况。提示默认显示 1 秒，开始输入时提前收起。
 
+**[下载最新版](https://github.com/ryder-001/FocusBeacon/releases/latest)** · [直接下载 1.8.4（Apple Silicon）](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/FocusBeacon-1.8.4-arm64.zip) · [版本与更新记录](https://github.com/ryder-001/FocusBeacon/releases)
+
 ## 功能
 
 - **屏幕焦点高亮** — 用细框或顶部亮条标记当前键盘焦点所在屏幕，支持八种颜色，也可开启单屏高亮。
@@ -30,13 +32,31 @@
 | 项目 | 要求 |
 | --- | --- |
 | 操作系统 | macOS 14 或更新版本 |
-| 构建工具 | Xcode 命令行工具或 Xcode，包含 Swift 编译器和 macOS SDK |
+| 构建工具 | 仅从源码构建时需要 Xcode 命令行工具或 Xcode |
 | 第三方依赖 | 无，使用系统框架 |
 | 已验证架构 | Apple Silicon；构建脚本使用当前机器架构，Intel Mac 尚未实测 |
 
 ## 安装与运行
 
-目前通过源码构建安装。构建会为应用添加本地临时签名，无需 Apple Developer 付费账号。产物未进行 Developer ID 签名和公证。
+### 下载安装包
+
+1. 从 [最新 Release](https://github.com/ryder-001/FocusBeacon/releases/latest) 下载 Apple Silicon 安装包。当前版本为 [FocusBeacon-1.8.4-arm64.zip](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/FocusBeacon-1.8.4-arm64.zip)，适用于 M 系列芯片的 Mac。暂未提供 Intel 安装包。
+2. 解压后，将 `焦点灯.app` 拖入「应用程序」文件夹或 `~/Applications`。
+3. 从安装位置启动应用，按下方说明授予所需权限。运行后在菜单栏点击电量数字或取景框进入设置，无需安装 Xcode。
+
+安装包使用本地临时签名，尚未进行 Developer ID 签名和 Apple 公证。首次打开时 macOS 可能阻止运行。如果确认下载来源可信，可按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)，在「系统设置 → 隐私与安全性」中处理打开提示。更新前请先退出旧版；替换应用后，系统可能要求重新授权。
+
+Release 附带 [SHA256SUMS.txt](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/SHA256SUMS.txt)。将校验文件与压缩包放在同一目录，可在该目录运行以下命令核对文件完整性。
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+首次启动会备份并应用全局菜单栏紧凑设置，可在「菜单栏紧凑度」中恢复修改前的间距。若不需要重复的电量入口，可在系统设置中关闭系统电池菜单项。
+
+### 从源码构建
+
+构建会为应用添加本地临时签名，无需 Apple Developer 付费账号。
 
 ```sh
 git clone https://github.com/ryder-001/FocusBeacon.git
@@ -55,7 +75,7 @@ open build/焦点灯.app
 ./build.sh "$PWD/build-next"
 ```
 
-运行后，点击菜单栏中的取景框图标打开设置。若图标被刘海遮挡，可通过 Spotlight 再次打开「焦点灯」，菜单会在鼠标附近出现。
+运行后，点击菜单栏中的电量数字或取景框图标打开设置。若入口被刘海遮挡，可通过 Spotlight 再次打开「焦点灯」，菜单会在鼠标附近出现。
 
 ## 权限设置
 
