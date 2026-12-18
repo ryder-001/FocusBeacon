@@ -15,6 +15,13 @@ struct Smoke {
             precondition(panels.allSatisfy { screen.frame.contains($0.frame) && $0.ignoresMouseEvents && !$0.canBecomeKey })
         }
         beacon.reset()
+        for index in Beacon.palette.indices {
+            beacon.display(NSScreen.screens.first, style: 0, color: index)
+            let panels = app.windows.compactMap { $0 as? Overlay }.filter(\.isVisible)
+            precondition(panels.count == 4)
+            precondition(panels.allSatisfy { $0.backgroundColor == Beacon.palette[index].color })
+            beacon.reset()
+        }
         let first = NSScreen.screens[0].frame
         let point = CGPoint(x: first.midX, y: first.midY)
         let sample = CGRect(x: 1512, y: -428, width: 2560, height: 1410)
@@ -122,6 +129,26 @@ struct Smoke {
         wait(0.3)
         precondition(bubble.visible)
         wait(0.35)
+        precondition(!bubble.visible)
+        mode = chinese
+        bubble.refreshMode()
+        precondition(bubble.visible && label?.stringValue == "中")
+        bubble.dismissForInput()
+        bubble.refreshMode()
+        precondition(!bubble.visible)
+        mode = english
+        bubble.refreshMode()
+        precondition(bubble.visible && label?.stringValue == "英")
+        wait(0.65)
+        precondition(!bubble.visible)
+        bubble.refreshMode()
+        precondition(!bubble.visible)
+        mode = chinese
+        bubble.refreshMode()
+        precondition(bubble.visible && label?.stringValue == "中")
+        bubble.hide()
+        mode = english
+        bubble.refreshMode()
         precondition(!bubble.visible)
         bubble.duration = .untilTyping
         bubble.show(at: caret, inspectBar: false, baseline: Bubble.presses) { anchor }

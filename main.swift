@@ -203,8 +203,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggle("高亮键盘焦点所在屏幕", .border)
         toggle("单屏时也高亮", .single)
         _ = row("切换样式   ·   " + (selection(.style, count: 2) == 0 ? "四周细框" : "顶部亮条"), #selector(style))
-        let colors = ["青蓝", "橙黄", "玫红"]
-        _ = row("切换颜色   ·   " + colors[selection(.color, count: colors.count)], #selector(color))
+        let colors = NSMenu()
+        let selectedColor = selection(.color, count: Beacon.palette.count)
+        for (index, color) in Beacon.palette.enumerated() {
+            let option = NSMenuItem(title: color.name, action: #selector(setColor(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = index
+            option.state = index == selectedColor ? .on : .off
+            colors.addItem(option)
+        }
+        row("边框颜色   ·   " + Beacon.palette[selectedColor].name).submenu = colors
         menu.addItem(.separator())
         toggle("聚焦时显示中英文，输入时隐藏", .toast)
         let durations = NSMenu()
@@ -255,7 +263,11 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func pause() { paused.toggle(); refresh() }
     @objc private func style() { cycle(.style, count: 2) }
-    @objc private func color() { cycle(.color, count: Beacon.colors.count) }
+    @objc private func setColor(_ sender: NSMenuItem) {
+        guard Beacon.palette.indices.contains(sender.tag) else { return }
+        defaults.set(sender.tag, forKey: Preference.color.rawValue)
+        refresh()
+    }
     private func cycle(_ key: Preference, count: Int) {
         defaults.set((selection(key, count: count) + 1) % count, forKey: key.rawValue)
         refresh()

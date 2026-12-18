@@ -27,9 +27,17 @@ final class Overlay: NSPanel {
 }
 
 final class Beacon {
-    static let colors = [NSColor(srgbRed: 0.02, green: 0.84, blue: 0.92, alpha: 1),
-                         NSColor(srgbRed: 1, green: 0.57, blue: 0.05, alpha: 1),
-                         NSColor(srgbRed: 1, green: 0.22, blue: 0.48, alpha: 1)]
+    static let palette: [(name: String, color: NSColor)] = [
+        ("青蓝", NSColor(srgbRed: 0.02, green: 0.84, blue: 0.92, alpha: 1)),
+        ("橙黄", NSColor(srgbRed: 1, green: 0.57, blue: 0.05, alpha: 1)),
+        ("玫红", NSColor(srgbRed: 1, green: 0.22, blue: 0.48, alpha: 1)),
+        ("绿色", NSColor(srgbRed: 0.2, green: 0.9, blue: 0.35, alpha: 1)),
+        ("紫色", NSColor(srgbRed: 0.72, green: 0.4, blue: 1, alpha: 1)),
+        ("红色", NSColor(srgbRed: 1, green: 0.22, blue: 0.18, alpha: 1)),
+        ("亮蓝", NSColor(srgbRed: 0.2, green: 0.55, blue: 1, alpha: 1)),
+        ("白色", NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    ]
+    static let colors = palette.map(\.color)
     private let edges = (0..<4).map { _ in Overlay() }
     private var last: CGRect?
 
@@ -163,7 +171,7 @@ final class Bubble {
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.generation == stamp else { return }
             if Self.startsEditing(event.keyCode, modifiers: event.modifierFlags) {
-                self.hide()
+                self.dismissForInput()
             } else {
                 self.keyCount = Self.presses
             }
@@ -172,7 +180,7 @@ final class Bubble {
             guard let self, self.generation == stamp else { return }
             // 输入法可能先消耗按键，系统计数仍可用于收起提示。
             guard self.keyCount == Self.presses else {
-                if self.uptime >= self.shortcutUntil { self.hide() }
+                if self.uptime >= self.shortcutUntil { self.dismissForInput() }
                 return
             }
             guard let follow else { return }
@@ -193,6 +201,17 @@ final class Bubble {
         refreshMode(force: true)
     }
 
+    func dismissForInput() {
+        if previewing { hide(); return }
+        expired = true
+        keyCount = Self.presses
+        reader?.cancel()
+        reader = nil
+        dismissal?.invalidate()
+        dismissal = nil
+        panel.orderOut(nil)
+    }
+
     func willUseShortcut() {
         // 系统可能截获切换快捷键，只留下按键计数和稍后到达的输入源通知。
         if sourceID != nil { shortcutUntil = uptime + shortcutGrace }
@@ -204,7 +223,9 @@ final class Bubble {
         let changed = sourceID != mode.id
         let presses = Self.presses
         if keyCount != presses {
-            guard changed, uptime < shortcutUntil, presses == keyCount &+ 1 else { return }
+            if !(changed && uptime < shortcutUntil && presses == keyCount &+ 1) {
+                dismissForInput()
+            }
             keyCount = presses
             shortcutUntil = 0
         }
@@ -225,7 +246,7 @@ final class Bubble {
         if nextRead == 0 {
             nextRead = uptime + settleInterval
         } else {
-            nextRead = expired ? .infinity : uptime + barInterval
+            nextRead = uptime + barInterval
         }
         let stamp = generation
         reader = Task { @MainActor [weak self] in
@@ -262,9 +283,8 @@ final class Bubble {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             guard let self, self.generation == stamp else { return }
             if self.previewing { self.hide(); return }
-            // 超时后只响应新的切换动作，不再定期截图，也不因移动插入点重弹。
+            // 输入框仍有焦点时继续识别模式变化，移动插入点不会让旧状态重弹。
             self.expired = true
-            self.nextRead = .infinity
             self.panel.orderOut(nil)
         }
         dismissal = timer
