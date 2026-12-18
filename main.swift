@@ -5,6 +5,7 @@ enum Preference: String {
     case border, toast, toolbar, single, style, color, toastGap, toastDurationMS, batteryDisplay, menuDensity
 }
 
+@MainActor
 final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
     private let beacon = Beacon()
@@ -12,6 +13,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private let battery = BatteryMonitor()
     private let density = MenuBarDensity()
+    private let updater = Updater()
     private var densityMessage = ""
     private var item: NSStatusItem!
     private var previous: Focus?
@@ -54,6 +56,8 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         battery.onChange = { [weak self] in self?.renderStatus() }
         battery.start()
         renderStatus()
+        updater.onChange = { [weak self] in self?.renderStatus() }
+        updater.start()
         rebuild()
         let center = workspace.notificationCenter
         center.addObserver(self, selector: #selector(activated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -67,14 +71,23 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if event.type == .flagsChanged { self?.modifier(event) }
             else { self?.click(event) }
         }
-        let timer = Timer(timeInterval: fallbackInterval, repeats: true) { [weak self] _ in self?.update() }
+        let timer = Timer(timeInterval: fallbackInterval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
         timer.tolerance = 0.025
         polling = timer
         RunLoop.main.add(timer, forMode: .common)
         update()
-        if enabled(.toast) && !AXIsProcessTrusted() && !defaults.bool(forKey: "offeredFocusAccess11") {
-            defaults.set(true, forKey: "offeredFocusAccess11")
-            access()
+        let noticeKey = "accessibilityNoticeVersion"
+        if enabled(.toast), !AXIsProcessTrusted(), defaults.string(forKey: noticeKey) != updater.currentVersion {
+            defaults.set(updater.currentVersion, forKey: noticeKey)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, !AXIsProcessTrusted() else { return }
+                let alert = NSAlert()
+                alert.messageText = "中英文提示需要辅助功能权限"
+                alert.informativeText = "当前进程无法定位输入框。更新本地签名应用后可能需要重新授权；如果系统开关已经打开，请先关闭再重新打开焦点灯的开关。"
+                alert.addButton(withTitle: "打开辅助功能设置")
+                alert.addButton(withTitle: "稍后")
+                if alert.runModal() == .alertFirstButtonReturn { self.access() }
+            }
         }
     }
 
@@ -179,8 +192,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func reportPermissions(_ trusted: Bool) {
-        let capture = enabled(.toolbar) && CGPreflightScreenCaptureAccess()
-        let status = "辅助功能" + (trusted ? "已开启" : "未开启") + " · 状态条识别" + (capture ? "已就绪" : "未就绪")
+        let capture = CGPreflightScreenCaptureAccess()
+        let status = "辅助功能" + (trusted ? "已开启" : "未开启，中英文提示不可用") + " · 状态条识别" +
+            (enabled(.toolbar) ? (capture ? "已就绪" : "未授权") : "已关闭")
         guard permissions != status else { return }
         permissions = status
         renderStatus()
@@ -201,7 +215,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let low = state.percent <= BatteryState.lowThreshold && !state.pluggedIn
             button.attributedTitle = BatteryTypography.title(text, low: low)
         }
-        button.toolTip = (["焦点灯", battery.state?.detail, permissions.isEmpty ? nil : permissions].compactMap { $0 }).joined(separator: " · ")
+        button.toolTip = (["焦点灯", battery.state?.detail, permissions.isEmpty ? nil : permissions, updater.prepared.map { "新版 " + $0.release.version + " 已下载" }].compactMap { $0 }).joined(separator: " · ")
         button.setAccessibilityLabel(button.toolTip)
     }
 
@@ -248,6 +262,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         let screen = previous?.screen(NSScreen.screens)?.localizedName ?? "未检测到焦点窗口"
         _ = row("焦点灯   ·   " + (paused ? "已暂停" : screen))
+        if enabled(.toast), !AXIsProcessTrusted() {
+            _ = row("⚠ 中英文提示不可用：请开启辅助功能", #selector(access))
+        }
+        if let notice = updater.installationNotice { _ = row(notice) }
         if let state = battery.state { _ = row(state.detail) }
         let batteryMenu = NSMenu()
         for value in BatteryDisplay.allCases {
@@ -322,6 +340,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = row("允许屏幕录制…（读取输入法状态条）", #selector(capture))
         }
         menu.addItem(.separator())
+        _ = row("版本 " + updater.currentVersion)
+        _ = row(updater.message)
+        _ = row("自动检查并下载更新", #selector(toggleUpdates), checked: defaults.bool(forKey: Updater.automaticKey))
+        _ = row("检查更新…", updater.isBusy ? nil : #selector(checkUpdates))
+        if updater.isBusy { _ = row("取消更新操作", #selector(cancelUpdate)) }
+        if let prepared = updater.prepared {
+            _ = row("安装 " + prepared.release.version + " 并重启…", updater.isBusy ? nil : #selector(installUpdate))
+            _ = row("查看发行说明", #selector(releaseNotes))
+        }
+        menu.addItem(.separator())
         _ = row("退出焦点灯", #selector(quit), key: "q")
     }
 
@@ -339,6 +367,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(!defaults.bool(forKey: key), forKey: key)
         refresh()
     }
+
+    @objc private func checkUpdates() { updater.check() }
+    @objc private func cancelUpdate() { updater.cancel() }
+    @objc private func installUpdate() { updater.install() }
+    @objc private func toggleUpdates() { updater.setAutomatic(!defaults.bool(forKey: Updater.automaticKey)) }
+    @objc private func releaseNotes() { workspace.open(updater.prepared?.release.releasePage ?? UpdateConfig.releases) }
 
     @objc private func pause() { paused.toggle(); refresh() }
     @objc private func style() { cycle(.style, count: 2) }
@@ -399,8 +433,10 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 }
 
-let app = NSApplication.shared
-let controller = Controller()
-app.setActivationPolicy(.accessory)
-app.delegate = controller
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let controller = Controller()
+    app.setActivationPolicy(.accessory)
+    app.delegate = controller
+    app.run()
+}

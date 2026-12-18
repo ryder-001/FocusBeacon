@@ -4,7 +4,7 @@
 
 焦点灯是一款使用 Swift 编写的 macOS 菜单栏工具。它高亮接收键盘输入的窗口所在屏幕，并在文字插入点附近显示「中」或「英」，帮助减少点错窗口和输错语言的情况。提示默认显示 1 秒，开始输入时提前收起。
 
-**[下载最新版](https://github.com/ryder-001/FocusBeacon/releases/latest)** · [直接下载 1.8.4（Apple Silicon）](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/FocusBeacon-1.8.4-arm64.zip) · [版本与更新记录](https://github.com/ryder-001/FocusBeacon/releases)
+**[下载最新版](https://github.com/ryder-001/FocusBeacon/releases/latest)** · [直接下载 1.9.0（Apple Silicon）](https://github.com/ryder-001/FocusBeacon/releases/download/v1.9.0/FocusBeacon-1.9.0-arm64.zip) · [版本与更新记录](https://github.com/ryder-001/FocusBeacon/releases)
 
 ## 功能
 
@@ -16,6 +16,18 @@
 - **菜单栏控制** — 可独立开关屏幕高亮和输入提示、暂停全部提示、预览提示效果，设置自动保存。
 
 提示面板允许鼠标穿透，不抢占键盘焦点。应用运行时不显示 Dock 图标。
+
+## 自动更新
+
+从 1.9.0 起，焦点灯默认每 6 小时检查一次 GitHub 的最新正式 Release，首次启动或距离上次成功检查已满 6 小时时也会检查。有适合当前芯片的新版本时，后台下载到用户的 Application Support 暂存目录，校验 SHA-256、压缩包路径、解压大小、应用标识、版本、最低系统要求、芯片架构及代码签名。
+
+检查失败不会覆盖当前应用，可从菜单中的「检查更新…」重试，也可关闭「自动检查并下载更新」。GitHub 匿名 API 达到限额时，会尝试从同一仓库的公开最新版页面及 `SHA256SUMS.txt` 获取发行信息，不需要 GitHub 账号或访问令牌。
+
+下载成功后，菜单显示「安装版本号并重启…」。点击并确认后，安装助手等待焦点灯退出，保留同目录下的旧版隐藏备份，再替换并重新打开应用。替换或启动失败时尝试自动回退，更新不改写原有偏好设置。应用需要位于当前用户可写的位置；如果系统「应用程序」目录不可写，请安装到 `~/Applications`。
+
+安装包的 SHA-256 用于校验文件完整性，下载来源固定为此 GitHub 仓库；当前仍使用本地临时签名。升级可能使辅助功能或录屏权限失效，无法自动代替用户开启系统权限。新版会在菜单和启动提示中明确报告辅助功能异常。不要把“系统开关看似开启”当作进程已获得权限的证明。
+
+1.8.4 及更早版本没有内置更新器，需要先手动安装包含此功能的版本。维护者发布新版时，需提供 `FocusBeacon-版本号-arm64.zip`（或对应架构）及 `SHA256SUMS.txt`，并将正式版设为 Latest，自动更新才会检测到。草稿和预发布版本不参与更新。
 
 ## 菜单栏空间优化
 
@@ -40,13 +52,13 @@
 
 ### 下载安装包
 
-1. 从 [最新 Release](https://github.com/ryder-001/FocusBeacon/releases/latest) 下载 Apple Silicon 安装包。当前版本为 [FocusBeacon-1.8.4-arm64.zip](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/FocusBeacon-1.8.4-arm64.zip)，适用于 M 系列芯片的 Mac。暂未提供 Intel 安装包。
+1. 从 [最新 Release](https://github.com/ryder-001/FocusBeacon/releases/latest) 下载 Apple Silicon 安装包。当前版本为 [FocusBeacon-1.9.0-arm64.zip](https://github.com/ryder-001/FocusBeacon/releases/download/v1.9.0/FocusBeacon-1.9.0-arm64.zip)，适用于 M 系列芯片的 Mac。暂未提供 Intel 安装包。
 2. 解压后，将 `焦点灯.app` 拖入「应用程序」文件夹或 `~/Applications`。
 3. 从安装位置启动应用，按下方说明授予所需权限。运行后在菜单栏点击电量数字或取景框进入设置，无需安装 Xcode。
 
 安装包使用本地临时签名，尚未进行 Developer ID 签名和 Apple 公证。首次打开时 macOS 可能阻止运行。如果确认下载来源可信，可按照 [Apple 官方说明](https://support.apple.com/zh-cn/102445)，在「系统设置 → 隐私与安全性」中处理打开提示。更新前请先退出旧版；替换应用后，系统可能要求重新授权。
 
-Release 附带 [SHA256SUMS.txt](https://github.com/ryder-001/FocusBeacon/releases/download/v1.8.4/SHA256SUMS.txt)。将校验文件与压缩包放在同一目录，可在该目录运行以下命令核对文件完整性。
+Release 附带 [SHA256SUMS.txt](https://github.com/ryder-001/FocusBeacon/releases/download/v1.9.0/SHA256SUMS.txt)。将校验文件与压缩包放在同一目录，可在该目录运行以下命令核对文件完整性。
 
 ```sh
 shasum -a 256 -c SHA256SUMS.txt
@@ -152,7 +164,7 @@ macOS 可能在切换输入法时短暂报告输入框失焦后重新聚焦，�
 
 ## 隐私
 
-- 应用不联网，不上传数据。
+- 自动更新开启时仅访问 GitHub 的公开发行信息、安装包及校验文件，不上传输入内容、剪贴板或按键数据；可在菜单关闭自动检查。关闭后，手动检查更新仍会联网。
 - 不记录输入内容，不读取剪贴板，也不保存按键。
 - 辅助功能用于查询焦点、选区范围和位置；按键事件及系统按键计数用于判断何时隐藏提示。
 - 获得录屏权限并启用状态条识别后，只截取匹配的输入法独立状态条窗口，在内存中分析中英图案，不保存图片。
@@ -167,6 +179,9 @@ macOS 可能在切换输入法时短暂报告输入框失焦后重新聚焦，�
 | [main.swift](main.swift) | 应用生命周期、菜单、设置及焦点事件协调 |
 | [Focus.swift](Focus.swift) | 辅助功能查询、插入点定位及屏幕坐标换算 |
 | [Input.swift](Input.swift) | 系统输入源查询和输入法状态条识别 |
+| [Updater.swift](Updater.swift) | 版本检查、下载、更新状态和安装入口 |
+| [UpdateCore.swift](UpdateCore.swift) | 安装包校验、版本比较与可回退文件替换 |
+| [Tools/UpdateInstaller.swift](Tools/UpdateInstaller.swift) | 等待退出、安装、重启及失败回退的独立助手 |
 | [Status.swift](Status.swift) | 数字电量、电源通知和全局菜单栏间距备份与恢复 |
 | [Overlay.swift](Overlay.swift) | 屏幕高亮、提示面板、显示计时和位置跟随 |
 | [Tools/Icon.swift](Tools/Icon.swift) | 生成应用图标 |
@@ -192,6 +207,19 @@ swiftc Focus.swift Input.swift Overlay.swift Tools/Smoke.swift -o "$test_dir/Smo
 ```sh
 swiftc Status.swift Tools/StatusTests.swift -o "$test_dir/StatusTests"
 "$test_dir/StatusTests"
+```
+
+更新核心可独立运行测试。基础测试不联网；真实下载测试仅在指定的隔离目录工作，不替换正在使用的应用。
+
+```sh
+swiftc UpdateCore.swift Updater.swift Tools/UpdateTests.swift -o "$test_dir/UpdateTests"
+"$test_dir/UpdateTests"
+```
+
+安装助手的完整退出、替换、重启与回退测试需要 Python 3。它会创建具有独立应用标识的临时测试应用，测试完成后自动清理。
+
+```sh
+python3 Tools/TestInstaller.py
 ```
 
 ### 反馈与贡献
