@@ -2,7 +2,7 @@ import Cocoa
 import Carbon
 
 enum Preference: String {
-    case border, toast, toolbar, single, style, color, toastGap, toastDurationMS
+    case border, toast, toolbar, single, style, color, toastGap, toastDurationMS, batteryDisplay, menuDensity
 }
 
 final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -10,6 +10,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let beacon = Beacon()
     private let bubble = Bubble()
     private let menu = NSMenu()
+    private let battery = BatteryMonitor()
+    private let density = MenuBarDensity()
+    private var densityMessage = ""
     private var item: NSStatusItem!
     private var previous: Focus?
     private var pending: DispatchWorkItem?
@@ -33,17 +36,24 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["border": true, "toast": true, "toolbar": true])
+        defaults.register(defaults: ["border": true, "toast": true, "toolbar": true,
+                                     Preference.batteryDisplay.rawValue: BatteryDisplay.percentage.rawValue])
+        if MenuBarDensity.supported, defaults.object(forKey: Preference.menuDensity.rawValue) == nil {
+            if density.apply(.compact) { defaults.set(MenuDensity.compact.rawValue, forKey: Preference.menuDensity.rawValue) }
+        }
         let durationKey = Preference.toastDurationMS.rawValue
         defaults.register(defaults: [durationKey: ToastDuration.standard.rawValue])
         bubble.duration = ToastDuration(rawValue: defaults.integer(forKey: durationKey)) ?? .standard
         let gap = defaults.integer(forKey: Preference.toastGap.rawValue)
         if Bubble.gaps.contains(gap) { bubble.gap = gap }
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "焦点灯")
         item.button?.toolTip = "焦点灯 · 屏幕焦点与输入提示"
         item.menu = menu
         menu.delegate = self
+        battery.onChange = { [weak self] in self?.renderStatus() }
+        battery.start()
+        renderStatus()
         rebuild()
         let center = workspace.notificationCenter
         center.addObserver(self, selector: #selector(activated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -173,12 +183,52 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = "辅助功能" + (trusted ? "已开启" : "未开启") + " · 状态条识别" + (capture ? "已就绪" : "未就绪")
         guard permissions != status else { return }
         permissions = status
-        item.button?.toolTip = "焦点灯 · " + status
-        item.button?.setAccessibilityLabel("焦点灯 · " + status)
+        renderStatus()
         if CommandLine.arguments.contains("--permissions") {
             print(status)
             fflush(stdout)
         }
+    }
+
+    private func renderStatus() {
+        guard let button = item?.button else { return }
+        let display = BatteryDisplay(rawValue: defaults.integer(forKey: Preference.batteryDisplay.rawValue)) ?? .percentage
+        let text = battery.state?.text(for: display)
+        button.title = text ?? ""
+        button.image = text == nil ? NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "焦点灯") : nil
+        button.font = BatteryTypography.numberFont
+        if let text, let state = battery.state {
+            let low = state.percent <= BatteryState.lowThreshold && !state.pluggedIn
+            button.attributedTitle = BatteryTypography.title(text, low: low)
+        }
+        button.toolTip = (["焦点灯", battery.state?.detail, permissions.isEmpty ? nil : permissions].compactMap { $0 }).joined(separator: " · ")
+        button.setAccessibilityLabel(button.toolTip)
+    }
+
+    @objc private func setBatteryDisplay(_ sender: NSMenuItem) {
+        guard BatteryDisplay(rawValue: sender.tag) != nil else { return }
+        defaults.set(sender.tag, forKey: Preference.batteryDisplay.rawValue)
+        renderStatus()
+    }
+
+    @objc private func setDensity(_ sender: NSMenuItem) {
+        guard MenuBarDensity.supported, let value = MenuDensity(rawValue: sender.tag) else { return }
+        if density.apply(value) {
+            defaults.set(value.rawValue, forKey: Preference.menuDensity.rawValue)
+            densityMessage = "间距已保存，现有应用重新启动后完整生效"
+        } else { densityMessage = "间距写入失败，原值备份仍保留" }
+    }
+
+    @objc private func restoreDensity() {
+        guard MenuBarDensity.supported else { return }
+        if density.restore() {
+            defaults.set(-1, forKey: Preference.menuDensity.rawValue)
+            densityMessage = "已恢复修改前间距，应用重新启动后完整生效"
+        } else { densityMessage = "没有可恢复的备份，或系统拒绝写入" }
+    }
+
+    @objc private func batterySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension") { workspace.open(url) }
     }
 
     private func row(_ title: String, _ action: Selector? = nil, checked: Bool = false, key: String = "") -> NSMenuItem {
@@ -198,6 +248,35 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         let screen = previous?.screen(NSScreen.screens)?.localizedName ?? "未检测到焦点窗口"
         _ = row("焦点灯   ·   " + (paused ? "已暂停" : screen))
+        if let state = battery.state { _ = row(state.detail) }
+        let batteryMenu = NSMenu()
+        for value in BatteryDisplay.allCases {
+            let option = NSMenuItem(title: value.title, action: #selector(setBatteryDisplay(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = value.rawValue
+            option.state = defaults.integer(forKey: Preference.batteryDisplay.rawValue) == value.rawValue ? .on : .off
+            batteryMenu.addItem(option)
+        }
+        row("菜单栏显示").submenu = batteryMenu
+        _ = row("系统菜单栏与电池设置…", #selector(batterySettings))
+        let densityMenu = NSMenu()
+        densityMenu.autoenablesItems = false
+        for value in MenuDensity.allCases {
+            let option = NSMenuItem(title: value.title, action: #selector(setDensity(_:)), keyEquivalent: "")
+            option.target = self
+            option.tag = value.rawValue
+            option.isEnabled = MenuBarDensity.supported
+            option.state = defaults.integer(forKey: Preference.menuDensity.rawValue) == value.rawValue ? .on : .off
+            densityMenu.addItem(option)
+        }
+        let restore = NSMenuItem(title: "恢复修改前的间距", action: #selector(restoreDensity), keyEquivalent: "")
+        restore.target = self
+        restore.isEnabled = MenuBarDensity.supported
+        densityMenu.addItem(restore)
+        row("菜单栏紧凑度").submenu = densityMenu
+        if !densityMessage.isEmpty { _ = row(densityMessage) }
+        if !MenuBarDensity.supported { _ = row("当前系统不支持全局间距调整") }
+        menu.addItem(.separator())
         _ = row(paused ? "继续运行" : "暂停全部提示", #selector(pause))
         menu.addItem(.separator())
         toggle("高亮键盘焦点所在屏幕", .border)
